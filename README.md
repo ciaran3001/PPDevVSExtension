@@ -27,6 +27,8 @@ You can override the endpoint and model in VS Code settings:
 
 ## Commands
 
+The extension also adds a **Power Platform** icon to the VS Code Activity Bar. Open it to use the GUI for LM Studio prompts, JSON definition generation, workspace validation, skills, and Power Platform CLI actions.
+
 - **Ask LM Studio** - Sends a Power Platform question to the local model with markdown skills as context.
 - **Create Power Platform Definition** - Uses LM Studio to generate a JSON artifact in the workspace.
 - **Validate Definitions** - Checks JSON definitions and refreshes the deployment plan.
@@ -47,3 +49,14 @@ npm run compile
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host.
+
+## Install Locally
+
+Package and install the extension:
+
+```powershell
+npx @vscode/vsce package --allow-missing-repository
+code --install-extension .\power-platform-developer-0.0.1.vsix --force
+```
+
+Reload VS Code after installing. The **Power Platform** icon appears on the far-left Activity Bar.

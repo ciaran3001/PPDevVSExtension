@@ -3,6 +3,23 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
 type DefinitionKind = 'table' | 'column' | 'view' | 'form' | 'modelDrivenApp' | 'cloudFlow';
+type GuiMessage =
+  | { command: 'initializeWorkspace' }
+  | { command: 'askLmStudio'; prompt: string }
+  | { command: 'createDefinition'; kind: DefinitionKind; request: string; publisherPrefix: string }
+  | { command: 'validateDefinitions' }
+  | { command: 'openSkillLibrary' }
+  | { command: 'showOutput' }
+  | { command: 'runPac'; action: PacAction };
+
+type PacAction =
+  | 'authList'
+  | 'whoAmI'
+  | 'solutionExport'
+  | 'solutionImport'
+  | 'solutionPack'
+  | 'solutionUnpack'
+  | 'solutionCheck';
 
 interface PowerPlatformDefinition {
   $schema: string;
@@ -82,6 +99,12 @@ Rules:
 
 export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(output);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(
+      PowerPlatformDashboardProvider.viewType,
+      new PowerPlatformDashboardProvider(context.extensionUri)
+    )
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('powerPlatformDeveloper.askLmStudio', askLmStudio),
@@ -99,17 +122,74 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 }
 
+class PowerPlatformDashboardProvider implements vscode.WebviewViewProvider {
+  static readonly viewType = 'powerPlatformDeveloper.dashboard';
+
+  constructor(private readonly extensionUri: vscode.Uri) {}
+
+  resolveWebviewView(webviewView: vscode.WebviewView): void {
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [this.extensionUri]
+    };
+    webviewView.webview.html = getDashboardHtml(webviewView.webview);
+    webviewView.webview.onDidReceiveMessage(async (message: GuiMessage) => {
+      try {
+        await handleGuiMessage(message, webviewView.webview);
+      } catch (error) {
+        const text = error instanceof Error ? error.message : String(error);
+        await webviewView.webview.postMessage({ type: 'error', text });
+        vscode.window.showErrorMessage(text);
+      }
+    });
+  }
+}
+
+async function handleGuiMessage(message: GuiMessage, webview: vscode.Webview): Promise<void> {
+  if (message.command === 'initializeWorkspace') {
+    await initializeWorkspace();
+    await webview.postMessage({ type: 'info', text: 'Workspace initialized.' });
+    return;
+  }
+  if (message.command === 'askLmStudio') {
+    const response = await askLmStudioWithPrompt(message.prompt);
+    await webview.postMessage({ type: 'response', text: response });
+    return;
+  }
+  if (message.command === 'createDefinition') {
+    const filePath = await createDefinitionFromRequest(message.kind, message.request, message.publisherPrefix);
+    await webview.postMessage({ type: 'info', text: `Created ${path.basename(filePath)}.` });
+    return;
+  }
+  if (message.command === 'validateDefinitions') {
+    const results = await validateDefinitionsForWorkspace();
+    await webview.postMessage({
+      type: results.length === 0 ? 'info' : 'warning',
+      text: results.length === 0 ? 'All definitions are valid.' : results.join('\n')
+    });
+    return;
+  }
+  if (message.command === 'openSkillLibrary') {
+    await openSkillLibrary();
+    await webview.postMessage({ type: 'info', text: 'Opened skill library.' });
+    return;
+  }
+  if (message.command === 'showOutput') {
+    output.show(true);
+    await webview.postMessage({ type: 'info', text: 'Opened extension output.' });
+    return;
+  }
+  if (message.command === 'runPac') {
+    await runPacAction(message.action);
+    await webview.postMessage({ type: 'info', text: 'Started pac command in terminal.' });
+  }
+}
+
 export function deactivate(): void {
   output.dispose();
 }
 
 async function askLmStudio(): Promise<void> {
-  const workspace = getWorkspaceFolder();
-  if (!workspace) {
-    return;
-  }
-
-  await ensureWorkspaceInitialized(workspace);
   const prompt = await vscode.window.showInputBox({
     title: 'Ask LM Studio',
     prompt: 'Ask a Power Platform development question',
@@ -119,18 +199,27 @@ async function askLmStudio(): Promise<void> {
     return;
   }
 
+  const response = await askLmStudioWithPrompt(prompt);
+  output.clear();
+  output.appendLine(response);
+  output.show(true);
+}
+
+async function askLmStudioWithPrompt(prompt: string): Promise<string> {
+  const workspace = getWorkspaceFolder();
+  if (!workspace) {
+    throw new Error('Open a workspace folder before using Power Platform Developer.');
+  }
+
+  await ensureWorkspaceInitialized(workspace);
   const skills = await readSkillLibrary(workspace);
-  const response = await callLmStudio([
+  return callLmStudio([
     systemMessage(skills),
     {
       role: 'user',
       content: prompt
     }
   ]);
-
-  output.clear();
-  output.appendLine(response);
-  output.show(true);
 }
 
 async function initializeWorkspace(): Promise<void> {
@@ -159,7 +248,7 @@ async function createDefinition(): Promise<void> {
       placeHolder: 'Choose artifact type'
     }
   );
-  if (!kind) {
+  if (!kind || !isDefinitionKind(kind)) {
     return;
   }
 
@@ -183,29 +272,39 @@ async function createDefinition(): Promise<void> {
     return;
   }
 
-  const skills = await readSkillLibrary(workspace);
-  const schema = await fs.readFile(path.join(contextlessExtensionRoot(), 'schemas', 'powerplatform-definition.schema.json'), 'utf8').catch(() => '');
-  const response = await vscode.window.withProgress(
+  await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: 'Asking LM Studio to create definition...',
       cancellable: false
     },
-    () => callLmStudio([
-      systemMessage(skills),
-      {
-        role: 'user',
-        content: [
-          `Create exactly one Power Platform JSON definition of kind "${kind}".`,
-          `Publisher prefix: ${publisherPrefix}.`,
-          `User request: ${request}`,
-          'Return only valid JSON. Do not include markdown fences or explanation.',
-          'The JSON must follow this schema shape:',
-          schema
-        ].join('\n\n')
-      }
-    ])
+    () => createDefinitionFromRequest(kind, request, publisherPrefix)
   );
+}
+
+async function createDefinitionFromRequest(kind: DefinitionKind, request: string, publisherPrefix: string): Promise<string> {
+  const workspace = getWorkspaceFolder();
+  if (!workspace) {
+    throw new Error('Open a workspace folder before using Power Platform Developer.');
+  }
+
+  await ensureWorkspaceInitialized(workspace);
+  const skills = await readSkillLibrary(workspace);
+  const schema = await fs.readFile(path.join(contextlessExtensionRoot(), 'schemas', 'powerplatform-definition.schema.json'), 'utf8').catch(() => '');
+  const response = await callLmStudio([
+    systemMessage(skills),
+    {
+      role: 'user',
+      content: [
+        `Create exactly one Power Platform JSON definition of kind "${kind}".`,
+        `Publisher prefix: ${publisherPrefix}.`,
+        `User request: ${request}`,
+        'Return only valid JSON. Do not include markdown fences or explanation.',
+        'The JSON must follow this schema shape:',
+        schema
+      ].join('\n\n')
+    }
+  ]);
 
   const parsed = parseDefinition(response);
   const validation = validateDefinition(parsed);
@@ -217,7 +316,7 @@ async function createDefinition(): Promise<void> {
     validation.forEach(item => output.appendLine(`- ${item}`));
     output.show(true);
     vscode.window.showErrorMessage('LM Studio returned JSON, but it did not pass validation. See output for details.');
-    return;
+    throw new Error('LM Studio returned JSON, but it did not pass validation. See output for details.');
   }
 
   const targetFolder = path.join(workspace.uri.fsPath, workspaceRootFolder(), 'definitions', parsed.kind);
@@ -229,12 +328,17 @@ async function createDefinition(): Promise<void> {
   const document = await vscode.workspace.openTextDocument(filePath);
   await vscode.window.showTextDocument(document);
   vscode.window.showInformationMessage(`Created ${parsed.kind} definition: ${parsed.name}`);
+  return filePath;
 }
 
 async function validateDefinitionsCommand(): Promise<void> {
+  await validateDefinitionsForWorkspace();
+}
+
+async function validateDefinitionsForWorkspace(): Promise<string[]> {
   const workspace = getWorkspaceFolder();
   if (!workspace) {
-    return;
+    throw new Error('Open a workspace folder before using Power Platform Developer.');
   }
 
   await ensureWorkspaceInitialized(workspace);
@@ -251,6 +355,7 @@ async function validateDefinitionsCommand(): Promise<void> {
     vscode.window.showWarningMessage(`${results.length} definition validation issue(s). See output.`);
   }
   output.show(true);
+  return results;
 }
 
 async function openSkillLibrary(): Promise<void> {
@@ -353,6 +458,32 @@ async function pacSolutionCheck(): Promise<void> {
     args.push('--environment', settings.environmentUrl);
   }
   runPacCommand(args, workspace);
+}
+
+async function runPacAction(action: PacAction): Promise<void> {
+  switch (action) {
+    case 'authList':
+      runPacCommand(['auth', 'list']);
+      return;
+    case 'whoAmI':
+      runPacCommand(['org', 'who']);
+      return;
+    case 'solutionExport':
+      await pacSolutionExport();
+      return;
+    case 'solutionImport':
+      await pacSolutionImport();
+      return;
+    case 'solutionPack':
+      await pacSolutionPack();
+      return;
+    case 'solutionUnpack':
+      await pacSolutionUnpack();
+      return;
+    case 'solutionCheck':
+      await pacSolutionCheck();
+      return;
+  }
 }
 
 function runPacCommand(args: string[], workspace?: vscode.WorkspaceFolder): void {
@@ -622,6 +753,10 @@ function kindRank(kind: DefinitionKind): number {
   }[kind];
 }
 
+function isDefinitionKind(value: string): value is DefinitionKind {
+  return ['table', 'column', 'view', 'form', 'modelDrivenApp', 'cloudFlow'].includes(value);
+}
+
 function safeFileName(value: string): string {
   return value.replace(/[^a-zA-Z0-9_.-]/g, '_');
 }
@@ -635,4 +770,238 @@ function quoteShell(value: string): string {
     return value;
   }
   return `"${value.replace(/"/g, '`"')}"`;
+}
+
+function getDashboardHtml(webview: vscode.Webview): string {
+  const nonce = getNonce();
+  const cspSource = webview.cspSource;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${cspSource} https:; style-src 'unsafe-inline' ${cspSource}; script-src 'nonce-${nonce}';">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Power Platform Developer</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+    }
+    body {
+      margin: 0;
+      padding: 12px;
+      color: var(--vscode-foreground);
+      background: var(--vscode-sideBar-background);
+      font: 12px/1.45 var(--vscode-font-family);
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    h3 {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--vscode-sideBarSectionHeader-foreground);
+    }
+    section {
+      padding: 12px 0;
+      border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-panel-border));
+    }
+    section:first-of-type {
+      border-top: 0;
+      padding-top: 0;
+    }
+    label {
+      display: block;
+      margin: 8px 0 4px;
+      color: var(--vscode-descriptionForeground);
+    }
+    textarea,
+    input,
+    select {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid var(--vscode-input-border, transparent);
+      color: var(--vscode-input-foreground);
+      background: var(--vscode-input-background);
+      border-radius: 4px;
+      padding: 7px;
+      font: inherit;
+    }
+    textarea {
+      min-height: 82px;
+      resize: vertical;
+    }
+    button {
+      width: 100%;
+      margin-top: 8px;
+      border: 1px solid var(--vscode-button-border, transparent);
+      border-radius: 4px;
+      padding: 7px 8px;
+      color: var(--vscode-button-foreground);
+      background: var(--vscode-button-background);
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover {
+      background: var(--vscode-button-hoverBackground);
+    }
+    .secondary {
+      color: var(--vscode-button-secondaryForeground);
+      background: var(--vscode-button-secondaryBackground);
+    }
+    .secondary:hover {
+      background: var(--vscode-button-secondaryHoverBackground);
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 82px;
+      gap: 8px;
+      align-items: end;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .status {
+      white-space: pre-wrap;
+      margin-top: 10px;
+      min-height: 22px;
+      padding: 8px;
+      border-radius: 4px;
+      color: var(--vscode-outputView-foreground, var(--vscode-foreground));
+      background: var(--vscode-editorWidget-background);
+      border: 1px solid var(--vscode-editorWidget-border, transparent);
+    }
+    .muted {
+      color: var(--vscode-descriptionForeground);
+    }
+  </style>
+</head>
+<body>
+  <h2>Power Platform Developer</h2>
+
+  <section>
+    <h3>LM Studio</h3>
+    <label for="assistantPrompt">Prompt</label>
+    <textarea id="assistantPrompt" placeholder="Ask about a table, flow, app, deployment, or Dataverse pattern."></textarea>
+    <button id="askButton" title="Send prompt to the local LM Studio endpoint">Ask Local Model</button>
+  </section>
+
+  <section>
+    <h3>Create Definition</h3>
+    <div class="row">
+      <div>
+        <label for="definitionKind">Type</label>
+        <select id="definitionKind">
+          <option value="table">Table</option>
+          <option value="column">Column</option>
+          <option value="view">View</option>
+          <option value="form">Form</option>
+          <option value="modelDrivenApp">Model-Driven App</option>
+          <option value="cloudFlow">Cloud Flow</option>
+        </select>
+      </div>
+      <div>
+        <label for="publisherPrefix">Prefix</label>
+        <input id="publisherPrefix" value="new" maxlength="8">
+      </div>
+    </div>
+    <label for="definitionRequest">Request</label>
+    <textarea id="definitionRequest" placeholder="Create an Account Request table with status choices and auditing."></textarea>
+    <button id="createButton" title="Generate and save a JSON definition in the workspace">Create JSON</button>
+  </section>
+
+  <section>
+    <h3>Workspace</h3>
+    <div class="grid">
+      <button id="initButton" class="secondary" title="Create skills, definitions, pac settings, and deployment plan folders">Initialize</button>
+      <button id="validateButton" class="secondary" title="Validate all JSON definitions and refresh deployment plan">Validate</button>
+      <button id="skillsButton" class="secondary" title="Open the markdown skills folder">Skills</button>
+      <button id="outputButton" class="secondary" title="Show extension output">Output</button>
+    </div>
+  </section>
+
+  <section>
+    <h3>Power Platform CLI</h3>
+    <div class="grid">
+      <button data-pac="authList" class="secondary">Auth</button>
+      <button data-pac="whoAmI" class="secondary">Who</button>
+      <button data-pac="solutionExport" class="secondary">Export</button>
+      <button data-pac="solutionImport" class="secondary">Import</button>
+      <button data-pac="solutionPack" class="secondary">Pack</button>
+      <button data-pac="solutionUnpack" class="secondary">Unpack</button>
+    </div>
+    <button data-pac="solutionCheck" class="secondary">Run Solution Checker</button>
+  </section>
+
+  <section>
+    <h3>Status</h3>
+    <div id="status" class="status muted">Ready.</div>
+  </section>
+
+  <script nonce="${nonce}">
+    const vscode = acquireVsCodeApi();
+    const status = document.getElementById('status');
+
+    function setStatus(text, kind) {
+      status.textContent = text;
+      status.className = 'status' + (kind ? ' ' + kind : '');
+    }
+
+    function post(command, payload = {}) {
+      setStatus('Working...', 'muted');
+      vscode.postMessage({ command, ...payload });
+    }
+
+    document.getElementById('askButton').addEventListener('click', () => {
+      const prompt = document.getElementById('assistantPrompt').value.trim();
+      if (!prompt) {
+        setStatus('Enter a prompt first.', 'muted');
+        return;
+      }
+      post('askLmStudio', { prompt });
+    });
+
+    document.getElementById('createButton').addEventListener('click', () => {
+      const kind = document.getElementById('definitionKind').value;
+      const publisherPrefix = document.getElementById('publisherPrefix').value.trim();
+      const request = document.getElementById('definitionRequest').value.trim();
+      if (!/^[a-z][a-z0-9]{1,7}$/.test(publisherPrefix)) {
+        setStatus('Publisher prefix must be 2-8 lowercase letters/numbers.', 'muted');
+        return;
+      }
+      if (!request) {
+        setStatus('Describe the definition to create.', 'muted');
+        return;
+      }
+      post('createDefinition', { kind, publisherPrefix, request });
+    });
+
+    document.getElementById('initButton').addEventListener('click', () => post('initializeWorkspace'));
+    document.getElementById('validateButton').addEventListener('click', () => post('validateDefinitions'));
+    document.getElementById('skillsButton').addEventListener('click', () => post('openSkillLibrary'));
+    document.getElementById('outputButton').addEventListener('click', () => post('showOutput'));
+    document.querySelectorAll('[data-pac]').forEach(button => {
+      button.addEventListener('click', () => post('runPac', { action: button.dataset.pac }));
+    });
+
+    window.addEventListener('message', event => {
+      const message = event.data;
+      setStatus(message.text || 'Done.', message.type === 'error' ? '' : 'muted');
+    });
+  </script>
+</body>
+</html>`;
+}
+
+function getNonce(): string {
+  const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let text = '';
+  for (let i = 0; i < 32; i += 1) {
+    text += possible.charAt(Math.floor(Math.random() * possible.length));
+  }
+  return text;
 }

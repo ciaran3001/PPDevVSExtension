@@ -12,6 +12,7 @@
     "Other"
   ],
   "activationEvents": [
+    "onView:powerPlatformDeveloper.dashboard",
     "onCommand:powerPlatformDeveloper.askLmStudio",
     "onCommand:powerPlatformDeveloper.initializeWorkspace",
     "onCommand:powerPlatformDeveloper.createDefinition",
@@ -27,6 +28,23 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "powerPlatformDeveloper",
+          "title": "Power Platform",
+          "icon": "resources/power-platform.svg"
+        }
+      ]
+    },
+    "views": {
+      "powerPlatformDeveloper": [
+        {
+          "id": "powerPlatformDeveloper.dashboard",
+          "name": "Developer"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "powerPlatformDeveloper.askLmStudio",
