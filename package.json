@@ -1,0 +1,132 @@
+{
+  "name": "power-platform-developer",
+  "displayName": "Power Platform Developer",
+  "description": "VS Code extension for LM Studio-assisted Power Platform JSON definitions and pac CLI workflows.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.92.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:powerPlatformDeveloper.askLmStudio",
+    "onCommand:powerPlatformDeveloper.initializeWorkspace",
+    "onCommand:powerPlatformDeveloper.createDefinition",
+    "onCommand:powerPlatformDeveloper.validateDefinitions",
+    "onCommand:powerPlatformDeveloper.pacAuthList",
+    "onCommand:powerPlatformDeveloper.pacWhoAmI",
+    "onCommand:powerPlatformDeveloper.pacSolutionExport",
+    "onCommand:powerPlatformDeveloper.pacSolutionImport",
+    "onCommand:powerPlatformDeveloper.pacSolutionPack",
+    "onCommand:powerPlatformDeveloper.pacSolutionUnpack",
+    "onCommand:powerPlatformDeveloper.pacSolutionCheck",
+    "onCommand:powerPlatformDeveloper.openSkillLibrary"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "powerPlatformDeveloper.askLmStudio",
+        "title": "Power Platform Developer: Ask LM Studio"
+      },
+      {
+        "command": "powerPlatformDeveloper.initializeWorkspace",
+        "title": "Power Platform Developer: Initialize Workspace"
+      },
+      {
+        "command": "powerPlatformDeveloper.createDefinition",
+        "title": "Power Platform Developer: Create Power Platform Definition"
+      },
+      {
+        "command": "powerPlatformDeveloper.validateDefinitions",
+        "title": "Power Platform Developer: Validate Definitions"
+      },
+      {
+        "command": "powerPlatformDeveloper.pacAuthList",
+        "title": "Power Platform Developer: pac auth list"
+      },
+      {
+        "command": "powerPlatformDeveloper.pacWhoAmI",
+        "title": "Power Platform Developer: pac org who"
+      },
+      {
+        "command": "powerPlatformDeveloper.pacSolutionExport",
+        "title": "Power Platform Developer: pac solution export"
+      },
+      {
+        "command": "powerPlatformDeveloper.pacSolutionImport",
+        "title": "Power Platform Developer: pac solution import"
+      },
+      {
+        "command": "powerPlatformDeveloper.pacSolutionPack",
+        "title": "Power Platform Developer: pac solution pack"
+      },
+      {
+        "command": "powerPlatformDeveloper.pacSolutionUnpack",
+        "title": "Power Platform Developer: pac solution unpack"
+      },
+      {
+        "command": "powerPlatformDeveloper.pacSolutionCheck",
+        "title": "Power Platform Developer: pac solution check"
+      },
+      {
+        "command": "powerPlatformDeveloper.openSkillLibrary",
+        "title": "Power Platform Developer: Open Skill Library"
+      }
+    ],
+    "configuration": {
+      "title": "Power Platform Developer",
+      "properties": {
+        "powerPlatformDeveloper.lmStudio.endpoint": {
+          "type": "string",
+          "default": "http://localhost:1234/v1/chat/completions",
+          "description": "LM Studio OpenAI-compatible chat completions endpoint."
+        },
+        "powerPlatformDeveloper.lmStudio.model": {
+          "type": "string",
+          "default": "local-model",
+          "description": "Model name to send to LM Studio. LM Studio accepts many aliases depending on the loaded model."
+        },
+        "powerPlatformDeveloper.lmStudio.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Sampling temperature for LM Studio generation."
+        },
+        "powerPlatformDeveloper.workspaceRootFolder": {
+          "type": "string",
+          "default": ".powerplatform-developer",
+          "description": "Folder in each workspace where skills, definitions, deployment plans, and pac settings are stored."
+        },
+        "powerPlatformDeveloper.pac.executable": {
+          "type": "string",
+          "default": "pac",
+          "description": "Power Platform CLI executable path or command name."
+        }
+      }
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": [
+          ".powerplatform-developer/definitions/**/*.json"
+        ],
+        "url": "./schemas/powerplatform-definition.schema.json"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.7",
+    "@types/vscode": "^1.92.0",
+    "typescript": "^5.7.3"
+  }
+}

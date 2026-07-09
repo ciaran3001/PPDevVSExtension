@@ -1,0 +1,30 @@
+{
+  "generatedAt": "2026-07-09T00:00:00.000Z",
+  "source": ".powerplatform-developer/definitions",
+  "pacSettings": ".powerplatform-developer/pac-settings.json",
+  "summary": {
+    "table": 1
+  },
+  "deploymentOrder": [
+    {
+      "kind": "table",
+      "name": "new_accountrequest",
+      "displayName": "Account Request",
+      "solution": "PowerPlatformDeveloper",
+      "dependsOn": [],
+      "pac": {
+        "includeInSolution": true,
+        "solutionComponentType": "Entity"
+      }
+    }
+  ],
+  "pacCommands": [
+    "pac auth list",
+    "pac org who",
+    "pac solution export --name <solutionName> --path <solutionZip> --managed false",
+    "pac solution unpack --zipfile <solutionZip> --folder <solutionSourceFolder> --packagetype Unmanaged",
+    "pac solution pack --folder <solutionSourceFolder> --zipfile <solutionZip> --packagetype Unmanaged",
+    "pac solution check --path <solutionZip> --outputDirectory <checkerOutputFolder>",
+    "pac solution import --path <solutionZip>"
+  ]
+}

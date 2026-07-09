@@ -1,0 +1,7 @@
+{
+  "solutionName": "PowerPlatformDeveloper",
+  "solutionZip": ".powerplatform-developer/solutions/PowerPlatformDeveloper.zip",
+  "solutionSourceFolder": ".powerplatform-developer/solutions/src",
+  "managed": false,
+  "checkerOutputFolder": ".powerplatform-developer/checker-output"
+}

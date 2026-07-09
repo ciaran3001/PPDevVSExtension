@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/powerplatform-definition.schema.json",
+  "title": "Power Platform Developer Definition",
+  "type": "object",
+  "required": [
+    "$schema",
+    "kind",
+    "name",
+    "displayName",
+    "version",
+    "definition"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "table",
+        "column",
+        "view",
+        "form",
+        "modelDrivenApp",
+        "cloudFlow"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "publisherPrefix": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]{1,7}$"
+    },
+    "solution": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "definition": {
+      "type": "object"
+    },
+    "pac": {
+      "type": "object",
+      "properties": {
+        "includeInSolution": {
+          "type": "boolean"
+        },
+        "solutionComponentType": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

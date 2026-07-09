@@ -1,0 +1,46 @@
+{
+  "$schema": "../../../schemas/powerplatform-definition.schema.json",
+  "kind": "table",
+  "name": "new_accountrequest",
+  "displayName": "Account Request",
+  "description": "Tracks internal requests to create or update customer accounts.",
+  "publisherPrefix": "new",
+  "solution": "PowerPlatformDeveloper",
+  "version": "1.0.0",
+  "dependsOn": [],
+  "definition": {
+    "ownership": "UserOwned",
+    "primaryNameColumn": {
+      "name": "new_name",
+      "displayName": "Request Name",
+      "maxLength": 100,
+      "requiredLevel": "ApplicationRequired"
+    },
+    "columns": [
+      {
+        "name": "new_requestedaccountname",
+        "displayName": "Requested Account Name",
+        "type": "Text",
+        "maxLength": 200,
+        "requiredLevel": "ApplicationRequired"
+      },
+      {
+        "name": "new_requeststatus",
+        "displayName": "Request Status",
+        "type": "Choice",
+        "requiredLevel": "ApplicationRequired",
+        "choices": [
+          "Draft",
+          "Submitted",
+          "Approved",
+          "Rejected"
+        ]
+      }
+    ],
+    "auditing": true
+  },
+  "pac": {
+    "includeInSolution": true,
+    "solutionComponentType": "Entity"
+  }
+}
